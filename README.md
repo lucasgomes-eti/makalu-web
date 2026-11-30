@@ -1,75 +1,65 @@
-# Makalu Web
+<h1 align="center">Makalu · Web</h1>
 
-Backoffice for the Makalu delivery platform. Store owners sign in, manage their stores
-and menus, and work their incoming orders.
+<p align="center">
+  <b>The back office of a food delivery platform, where store owners run their stores, build their menus and work incoming orders live.</b>
+</p>
 
-Built with **Next.js 16** (App Router), **React 19**, **TypeScript**, **MUI 7**, and
-**Axios**, against a separate Makalu REST API.
-
----
-
-## Getting started
-
-### Prerequisites
-
-- Node.js 20.19+ (or 22+)
-- npm 10+
-- Access to a running Makalu API
-
-### Install and run
-
-```bash
-npm install
-cp .env.example .env.local   # then fill in the values
-npm run dev                  # http://localhost:3000
-```
-
-### Environment variables
-
-Both are `NEXT_PUBLIC_*`, meaning they are **inlined into the browser bundle** at build
-time. Never put a secret in either.
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `NEXT_PUBLIC_API_BASE_URL` | yes | Base URL of the Makalu REST API. The app throws on boot without it. |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | no | Store location picker. Without it the picker shows a message instead of a map. |
-
-Because the Maps key ships to the browser, restrict it by **HTTP referrer** and by
-**API** in the Google Cloud console. That is the only real control over it.
-
-Since these are build-time constants, **a production image is bound to the API URL it
-was built with**. Build one image per environment, or move to a runtime-config
-endpoint.
-
-### Commands
-
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Development server with hot reload |
-| `npm run build` | Production build (`output: "standalone"`) |
-| `npm start` | Serve a production build |
-| `npm run lint` | ESLint (flat config, `next/core-web-vitals` + `next/typescript`) |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | Vitest, single run |
-| `npm run test:watch` | Vitest in watch mode |
-| `npm run test:coverage` | Vitest with V8 coverage and thresholds |
-
-Before opening a PR: `npm run lint && npm run typecheck && npm test`.
-
-### Docker
-
-```bash
-docker build -t makalu-web \
-  --build-arg NEXT_PUBLIC_API_BASE_URL=https://api.example.com .
-docker run -p 3000:3000 makalu-web
-```
-
-`next.config.mjs` sets `output: "standalone"`, so the image only needs the `.next/standalone`
-output plus `.next/static` and `public/`.
+<p align="center">
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">
+  <img alt="MUI" src="https://img.shields.io/badge/MUI-7-007FFF?logo=mui&logoColor=white">
+  <img alt="Vitest" src="https://img.shields.io/badge/tested%20with-Vitest-6E9F18?logo=vitest&logoColor=white">
+</p>
 
 ---
 
-## How the system is designed
+## Overview
+
+Makalu is a food delivery platform made of three projects that I designed and built end to end.
+This repository is the **back office**: the web app store owners use to set up their stores and
+menus, and to move orders from "just placed" to "delivered".
+
+| Project                                                            | Role                             | Stack                                                |
+|--------------------------------------------------------------------|----------------------------------|------------------------------------------------------|
+| [makalu-android](https://github.com/lucasgomes-eti/makalu-android) | Customer app                     | Kotlin, Jetpack Compose, Ktor, Koin, Coroutines/Flow |
+| [makalu-api](https://github.com/lucasgomes-eti/makalu-api)         | REST API, single source of truth | Kotlin, Spring Boot 4, PostgreSQL + PostGIS, Flyway  |
+| **makalu-web** _(this repo)_                                       | Back office for store owners     | Next.js 16, React 19, TypeScript, MUI 7              |
+
+```mermaid
+flowchart LR
+    A["📱 makalu-android<br/>customer"] -- REST + JWT --> API["⚙️ makalu-api<br/>Spring Boot"]
+    W["🖥️ makalu-web<br/>store owner"] -- REST + JWT --> API
+    API --> DB[("PostgreSQL<br/>+ PostGIS")]
+    API -- publishes order events --> MQ["📡 MQTT broker<br/>(self-hosted Emitter)"]
+    MQ -- live status --> A
+    MQ -- live orders --> W
+```
+
+The store owner sets up menus here. The customer orders from the Android app. Every change to
+the order's status reaches both sides in real time.
+
+---
+
+## Tech stack
+
+| Area               | Technologies                                                                                    |
+|--------------------|-------------------------------------------------------------------------------------------------|
+| **Framework**      | Next.js 16 (App Router, standalone output), React 19                                            |
+| **Language**       | TypeScript in strict mode, with no `any` allowed by lint                                        |
+| **UI**             | MUI 7 and MUI X, one app-wide theme with light and dark color schemes                           |
+| **Networking**     | Axios with request/response interceptors                                                        |
+| **Realtime**       | MQTT over secure WebSockets (MQTT.js), loaded on demand in the browser                          |
+| **Maps**           | Google Maps JavaScript API (`@react-google-maps/api`), Geocoder                                 |
+| **Audio**          | Web Audio API for the new-order chime                                                           |
+| **State & data**   | React context and two small in-house hooks, `useAsyncData` and `useAsyncAction`                 |
+| **Testing**        | Vitest, React Testing Library, jsdom, V8 coverage with enforced thresholds                      |
+| **Code quality**   | ESLint (flat config, `next/core-web-vitals` + `next/typescript`), `tsc --noEmit`                |
+| **Delivery**       | Multi-stage Docker image running as a non-root user                                             |
+
+---
+
+## Architecture
 
 ### Layers
 
@@ -83,71 +73,29 @@ Dependencies point in one direction. Nothing below a line may import from above 
           │
         shared/         Reusable UI and layout with no business knowledge.
           │
-        lib/            Infrastructure: HTTP, auth storage, config, generic hooks.
+        lib/            Infrastructure: HTTP, auth storage, config, generic hooks, realtime.
 ```
 
-The rule that keeps this honest: **`lib/` and `shared/` never import from
-`features/`.** A feature may use anything below it; a sibling feature is imported
-explicitly and sparingly (menu depends on stores for "which store am I in?").
-
-### Directory map
-
-```
-src/
-├── app/                      # Next.js App Router — thin routing shell
-│   ├── layout.tsx            # The one ThemeProvider for the whole app
-│   ├── page.tsx              # Redirects to the dashboard or to sign-in
-│   ├── error.tsx             # Render-error boundary
-│   ├── not-found.tsx
-│   ├── sign-in/page.tsx
-│   └── dashboard/
-│       ├── layout.tsx        # AuthGuard + SelectedStoreProvider + chrome
-│       ├── orders/           analytics/
-│       ├── menu/             menu/new/   menu/[menuItemId]/
-│       └── stores/new/       stores/[storeId]/
-│
-├── features/
-│   ├── auth/       api · components · hooks · model
-│   ├── stores/     api · components · context · hooks · model
-│   ├── menu/       api · components · hooks · model
-│   ├── orders/     api · components · hooks · model
-│   ├── profile/    api · hooks
-│   └── analytics/  vendored MUI template widgets (placeholder)
-│
-├── shared/
-│   ├── components/ LoadingState · ErrorState · EmptyState · ConfirmDialog ·
-│   │               ImagePicker · PageHeader
-│   ├── layout/     SideMenu · AppNavbar · Header · MenuContent · UserCard · …
-│   └── theme/      AppTheme + MUI (and MUI X) customizations
-│
-├── lib/
-│   ├── api/        httpClient (interceptors) · apiError · media
-│   ├── audio/      chime
-│   ├── auth/       tokenStorage
-│   ├── config/     env
-│   ├── format/     currency
-│   ├── hooks/      useAsyncData · useAsyncAction
-│   ├── maps/       geocode
-│   └── realtime/   emitterConnection (MQTT) · sharedConnection
-│
-└── test/           renderWithProviders and other test helpers
-```
+The rule that keeps this honest: **`lib/` and `shared/` never import from `features/`.** A
+feature may use anything below it. A sibling feature is imported explicitly and sparingly (menu
+depends on stores for "which store am I in?").
 
 ### Anatomy of a feature
 
-Every feature folder has the same four parts, in dependency order:
+Every feature folder (`auth`, `stores`, `menu`, `orders`, `profile`) has the same four parts, in
+dependency order:
 
-| Folder | Contains | May import |
-| --- | --- | --- |
-| `model/` | Types, constants, pure validation and mapping functions. No I/O, no React. | `lib/format` |
-| `api/` | One function per API operation. Owns URLs, verbs, and payload shaping. | `lib/api`, own `model` |
-| `hooks/` | Use cases. Compose `api` with `useAsyncData`/`useAsyncAction`, own form state, handle navigation. | own `api` + `model`, `lib/hooks` |
-| `components/` | Presentation. Render what a hook returns; no `http` calls, no URLs. | own `hooks`, `shared/components` |
+| Folder        | Contains                                                                                       |
+|---------------|------------------------------------------------------------------------------------------------|
+| `model/`      | Types, constants, pure validation and mapping functions. No I/O, no React.                     |
+| `api/`        | One function per API operation. Owns URLs, verbs and payload shaping.                          |
+| `hooks/`      | Use cases. Compose `api` with `useAsyncData`/`useAsyncAction`, own form state, navigate.       |
+| `components/` | Presentation. Render what a hook returns, with no HTTP calls and no URLs.                      |
 
-A screen is therefore readable top to bottom: the component says *what it looks like*,
-the hook says *what happens*, the API module says *where it goes*.
+A screen therefore reads top to bottom: the component says *what it looks like*, the hook says
+*what happens*, the API module says *where it goes*.
 
-### Data flow
+### Data flow without a data library
 
 ```
 component ──renders──▶ hook ──calls──▶ api function ──▶ httpClient ──▶ Makalu API
@@ -155,90 +103,136 @@ component ──renders──▶ hook ──calls──▶ api function ──�
     └── state, errors ───┘            interceptors: attach token, refresh on 401
 ```
 
-- **Reads** go through `useAsyncData`: loading/error state, abort on unmount, `reload`.
-- **Writes** go through `useAsyncAction`: pending/error state, and a result object
-  (`{ ok: true, value } | { ok: false, error }`) so the caller can branch immediately
-  instead of reading state that has not updated yet.
-- **Failures** are normalised by `toApiError` into `{ status, message, internalCode,
-  fieldErrors }`, so the UI always shows the backend's message rather than
-  "Request failed with status code 422".
+- **Reads** go through `useAsyncData`, which handles loading and error state, aborts the request
+  on unmount and exposes `reload`.
+- **Writes** go through `useAsyncAction`, which returns a result object
+  (`{ ok: true, value } | { ok: false, error }`). The caller branches on it right away instead of
+  reading React state that hasn't updated yet.
+- **Failures** are normalised by `toApiError` into `{ status, message, internalCode, fieldErrors }`.
+  The UI always shows the backend's own message, and field errors land on the matching inputs.
 
-### Authentication
-
-1. `POST /auth/login` returns an access/refresh pair.
-2. `tokenStorage` persists them — `localStorage` for "remember me", `sessionStorage`
-   otherwise. It is the only module that touches storage.
-3. `httpClient`'s request interceptor reads the access token **per request**, so a
-   refreshed token takes effect immediately.
-4. On a `401`, the response interceptor refreshes once (concurrent 401s share the
-   single in-flight refresh), retries the original request, and marks it so it can
-   never loop.
-5. If the refresh fails, the session is cleared and the browser goes to `/sign-in`.
-6. `AuthGuard` keeps unauthenticated users out of `/dashboard`.
-
-### Security model
-
-**This is a browser-side token client, and it is a convenience boundary, not a
-security boundary.** Tokens live in `localStorage`/`sessionStorage`, so any script
-executing on the page can read them; `AuthGuard` only decides what to render.
-
-What actually protects data is the API: every request is authorised server-side, and
-the client is assumed hostile. Accepted mitigations:
-
-- Short-lived access tokens with refresh rotation.
-- A strict Content-Security-Policy in front of the app.
-- Restricting the public Maps key by referrer.
-
-The real fix is `httpOnly`, `SameSite=Strict` cookies set by the API, plus Next
-middleware for route protection. That requires an API change and is tracked as future
-work.
-
-### Selected store
-
-The dashboard is scoped to one store at a time. `SelectedStoreProvider` owns that
-choice as ordinary React state and persists it (per tab) through
-`selectedStorePreference`. Any component can read it with `useSelectedStore()`.
-
-It replaced a DOM `CustomEvent` bus plus three independent `sessionStorage` reads that
-could drift out of sync — see `docs/CODE_REVIEW.md` §2.2.
-
-### Theme
-
-One `createTheme` call in `src/shared/theme/AppTheme.tsx`, mounted once in the root
-layout, covering both MUI core and MUI X. `InitColorSchemeScript` applies the stored
-light/dark preference before first paint. **Do not nest a second `ThemeProvider`.**
-
-### Testing
-
-Vitest + React Testing Library + jsdom. 193 tests; coverage thresholds are enforced in
-`vitest.config.mts` and are a floor, not a target.
-
-The rule of thumb: **test behaviour through the public surface.**
-
-- Pure functions (`model/`) directly.
-- API modules with `http` mocked, asserting the request that goes out.
-- Hooks via `renderHook` when they have no meaningful UI.
-- Components via `renderWithProviders` and role/label queries — the way a user finds
-  things — never by reaching into internals.
-
-`src/test/renderWithProviders.tsx` wraps `render` with the app theme and re-exports
-everything from RTL, so tests import from one place.
+Each use case is listed in [`docs/USE_CASES.md`](docs/USE_CASES.md), with the code that implements
+it and the test that covers it.
 
 ---
 
-## Further reading
+## Features
 
-- [`docs/CODE_REVIEW.md`](docs/CODE_REVIEW.md) — the audit this architecture came out
-  of: every defect found, and what was done about it.
-- [`docs/USE_CASES.md`](docs/USE_CASES.md) — every user-facing action, its entry point,
-  and the test that covers it.
-- [`AGENTS.md`](AGENTS.md) — how to add a feature or change an existing one without
-  breaking the conventions above.
+### 🔐 Sign-in with silent token refresh
 
-## Known gaps
+Store owners sign in with email and password and get a JWT access/refresh pair from the API. The
+Axios request interceptor reads the access token **on every request**, so a refreshed token takes
+effect at once. When the API answers `401`, the response interceptor refreshes the session and
+**retries the original request**. Concurrent `401`s share a single in-flight refresh, and a
+retried request is marked so it can never loop. If the refresh token is rejected, the session is
+cleared and the browser goes back to sign-in.
 
-- Analytics is a placeholder that renders template sample data.
-- Auth relies on browser storage (see **Security model**).
-- No i18n layer; UI strings are inline English.
-- No server-side data fetching — every screen is a client component talking to the API
-  from the browser.
+"Remember me" decides where the tokens live: `localStorage` survives a browser restart,
+`sessionStorage` lasts only for the tab. A single module is allowed to touch storage.
+
+`Axios interceptors` · `JWT` · `Web Storage`
+
+---
+
+### 🏪 Store management with a map-based location picker
+
+An owner can run several stores and switch between them from the sidebar. The dashboard is
+scoped to the selected store, and the choice is remembered per tab. Each store has a logo, a cover
+image, categories and a location. The location matters: the API uses it to show the store only to
+customers within 10 km.
+
+The location picker is built on **Google Maps**. The owner can search an address (geocoding),
+or click or drag the marker on the map (reverse geocoding), and the address fields follow.
+
+`Google Maps JS API` · `Geocoder` · `React context` · `Multipart image upload`
+
+---
+
+### 🍔 Menu builder with configurable options
+
+Menu items are where the platform becomes **server-driven**. Besides name, price, photo and
+ingredients, each item can have configuration groups, and each group has a type:
+
+- **Single choice**: pick one size.
+- **Multiple choice**: pick any toppings.
+- **Quantity**: add 2× extra cheese.
+
+Every option has its own extra price. The Android app reads this schema from the API and renders
+the matching controls at runtime, so a store can change what customers can choose without a
+new app release.
+
+Groups and options are added, edited and removed inline. Each row carries a stable client-side
+key, so deleting one row never corrupts its neighbours. Validation is a pure function that returns
+errors, and the server's field errors are mapped back onto the form.
+
+`Dynamic forms` · `Pure validation` · `Server-driven UI`
+
+---
+
+### 📋 Live orders board
+
+Orders arrive on a **board with one column per status**: pending, accepted, in route, finished
+and cancelled. Each card shows the order number, items with their chosen options, delivery
+address and total.
+
+- **Drag and drop**, built on the native HTML5 drag-and-drop API, moves an order to its next
+  status. The status rules (`PENDING → ACCEPTED → IN_ROUTE → FINISHED`, with cancellation along
+  the way) live in a pure function, so the board only accepts the moves the API accepts.
+  Cancelling asks for confirmation.
+- **Optimistic updates.** The card moves at once and is then replaced by the order the API
+  returns. If the API refuses the move, the card goes back and the reason is shown. A `400` or
+  `404` means the board is out of date, so it reloads.
+- **Real-time over MQTT.** The board subscribes to the store's channel on a self-hosted
+  [Emitter](https://github.com/emitter-io/emitter) broker, with a read-only key issued by the API.
+  A new order appears the moment the customer places it, highlighted until someone looks at it.
+  Status changes made in another tab, or by another person, show up live.
+- **REST stays the source of truth.** MQTT messages are treated as hints. The board refetches each
+  time the connection is established and whenever an event can't be applied. Events that are not
+  newer than what is on screen are dropped, which is also why a tab ignores the echo of its own
+  move.
+- **One connection per store and tab.** Components share a single MQTT connection, and the MQTT
+  library is imported on demand, so it never runs during server rendering. Channel keys are
+  renewed before they expire.
+- **New-order chime.** A two-note sound is synthesised with the **Web Audio API**, so no audio
+  file is shipped. It stays off until the owner turns it on, because browsers block audio until
+  the user interacts with the page, and that click is the interaction. The choice is remembered.
+- **Connection status.** An indicator shows whether the board is live. If the realtime service is
+  down, the board says so and keeps working through manual refresh.
+
+`MQTT.js over WSS` · `HTML5 drag and drop` · `Optimistic UI` · `Web Audio API`
+
+---
+
+### 🌗 Light and dark themes
+
+A single MUI theme covers MUI core and MUI X, with light and dark color schemes based on CSS
+variables. The user can follow the system setting or choose a mode. `InitColorSchemeScript`
+applies the stored preference **before the first paint**, so a dark-mode user never sees a white
+flash while the page loads.
+
+`MUI CSS variables` · `Color schemes` · `No flash on load`
+
+---
+
+## Quality & delivery
+
+- **237 tests across 33 test files**, written with Vitest and React Testing Library. Tests go
+  through the public surface: pure functions directly, API modules with HTTP mocked, and
+  components queried by role and accessible name, the way a user finds things.
+- **Coverage thresholds** (78% statements and lines, 72% branches) are enforced by the test run
+  itself.
+- **Strict TypeScript and ESLint.** `any` is not allowed, and lint, type check and tests must all
+  pass before a change is done.
+- **Accessibility.** Every interactive element has an accessible name. This is checked by the
+  tests, since they find elements by role and name.
+- **Docker.** A multi-stage build ships only Next's standalone output, running as a non-root user
+  under `dumb-init`.
+
+Setup, environment variables and the security model are described in
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+
+---
+
+## License
+
+See [LICENSE.md](LICENSE.md).
